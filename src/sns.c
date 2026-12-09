@@ -19,8 +19,8 @@
 
 static struct sigaction old_sigaction = {};
 
-//                                                                111 1 1111112222222222 3 33333333344444444445555555555666666 6 666777777777777777 7 7
-//                                                      0123456789012 3 4567890123456789 0 12345678901234567890123456789012345 6 789012345678901234 5 6
+//                                                                    111 1 1111112222222222 3 33333333344444444445555555555666666 6 666777777777777777 7 7
+//                                                          0123456789012 3 4567890123456789 0 12345678901234567890123456789012345 6 789012345678901234 5 6
 static char   RESPONSE_GENERIC_INTERNAL_SERVER_ERROR[]   = "HTTP/1.1 xxx \r\nServer: sns/5.0\r\nDate: Thu, 01 Jan 1997 00:00:00 GMT\r\nContent-Length: 0\r\n\r\n";
 static size_t RESPONSE_GENERIC_INTERNAL_SERVER_ERROR_LEN = sizeof(RESPONSE_GENERIC_INTERNAL_SERVER_ERROR) - 1;
 
@@ -81,7 +81,7 @@ static MessageProcessor find_processor(const StringView *url, const SNSRoutes *r
 	return routes_info->default_processor;
 }
 
-static void send500(SSL *ssl_connection) {
+static void send500(SSL *ssl_connection, Socket client_socket) {
 
 	auto res = RESPONSE_GENERIC_INTERNAL_SERVER_ERROR;
 	res[9]   = '5';
@@ -92,7 +92,7 @@ static void send500(SSL *ssl_connection) {
 
 	memcpy(&res[38], utc.str, utc.len);
 
-	SSL_send_record(ssl_connection, res, RESPONSE_GENERIC_INTERNAL_SERVER_ERROR_LEN);
+	SSL_send_record(ssl_connection, client_socket, res, RESPONSE_GENERIC_INTERNAL_SERVER_ERROR_LEN);
 }
 
 /**
@@ -103,7 +103,8 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 
 	// ---------------------------------------------------------------------- RECEIVE
 	char              *request        = nullptr;
-	auto               bytes_received = SSL_receive_record(ssl_connection, &request);
+	size_t             size           = 0;
+	auto               bytes_received = SSL_receive_record(ssl_connection, client_socket, &size, &request);
 	MessageProcessor   processor      = nullptr; // this is kept here to so an erlier error can set it to a default known value (like 400 Bad Request)
 	InboundHttpMessage inbound_mex    = {};
 	// received some bytes
@@ -116,7 +117,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 	if (err > NO_OP) {
 
 		if (err == FAILED_ALLOCATION) {
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 			goto cleanup;
 		}
 
@@ -137,7 +138,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		OutboundHttpMessage outbound_mex = {};
 		err                              = create_OutboundHttpMessage(&outbound_mex);
 		if (err > NO_OP) {
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 			goto cleanup;
 		}
 
@@ -148,7 +149,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		if (err > NO_OP) {
 			err = destroy_OutboundHttpMessage(&outbound_mex);
 			// ignoring error, since it does not return one yet
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 			goto cleanup;
 		}
 
@@ -157,7 +158,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		if (err > NO_OP) {
 			err = destroy_OutboundHttpMessage(&outbound_mex);
 			// ignoring error, since it does not return one yet
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 			goto cleanup;
 		}
 
@@ -166,7 +167,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		if (err > NO_OP) {
 			err = destroy_OutboundHttpMessage(&outbound_mex);
 			// ignoring error, since it does not return one yet
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 			goto cleanup;
 		}
 
@@ -177,7 +178,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		if (err > NO_OP) {
 			err = destroy_OutboundHttpMessage(&outbound_mex);
 			// ignoring error, since it does not return one yet
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 			goto cleanup;
 		}
 
@@ -189,10 +190,10 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 
 			// ---------------------------------------------------------------------- SEND
 			// acknowledge the segment back to the sender
-			SSL_send_record(ssl_connection, res.str, res.len);
+			SSL_send_record(ssl_connection, client_socket, res.str, res.len);
 			free(res.str);
 		} else {
-			send500(ssl_connection);
+			send500(ssl_connection, client_socket);
 		}
 
 		err = destroy_OutboundHttpMessage(&outbound_mex);
@@ -201,9 +202,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 cleanup:
 	err = destroy_InboundHttpMessage(&inbound_mex);
 	// ignoring error, since it does not return one yet
-	SSL_destroy_connection(ssl_connection);
-	TCP_shutdown_socket(client_socket);
-	TCP_close_socket(client_socket);
+	SSL_destroy_connection(ssl_connection, client_socket);
 }
 
 SNS_NO_RETURN static void *proxy_res_req(void *ptr) {
@@ -266,17 +265,15 @@ static void accept_requests(SNSServer *server) {
 		auto ssl_connection = SSL_create_connection(server->info.ssl_context, client);
 
 		if (ssl_connection == nullptr) {
-			TCP_shutdown_socket(client);
-			TCP_close_socket(client);
+			TCP_terminate(client);
 			continue;
 		}
 
-		auto err = SSL_accept_client(ssl_connection);
+		auto err = SSL_accept_client(ssl_connection, client);
 
 		if (err == -1) {
-			SSL_destroy_connection(ssl_connection);
-			TCP_shutdown_socket(client);
-			TCP_close_socket(client);
+			SSL_destroy_connection(ssl_connection, client);
+			// SSL_destroy_connection takes care of closing the socket
 			continue;
 		}
 
@@ -329,13 +326,10 @@ SNS_NO_RETURN static void *proxy_acc_req(void *ptr) {
 
 	llog(LOG_INFO, "[SERVER] Listening on %.*s:%d\n", clamp_to_positive_int(server->settings.base_dir.len), server->settings.base_dir.str, server->settings.tcp_port);
 
-	// initializing the ssl connection data
-	SSL_initialize();
 	// TODO: take this cli or config file
 	server->info.ssl_context = SSL_create_context("/usr/local/bin/server.crt", "/usr/local/bin/key.pem");
 
 	if (server->info.ssl_context == nullptr) {
-		SSL_terminate();
 		return SSL_INIT_FAILED;
 	}
 
@@ -347,7 +341,6 @@ SNS_NO_RETURN static void *proxy_acc_req(void *ptr) {
 	if (err > NO_OP) {
 		TCP_terminate(server->info.server_socket);
 		SSL_destroy_context(server->info.ssl_context);
-		SSL_terminate();
 		sigaction(SIGPIPE, &old_sigaction, NULL);
 
 		llog(LOG_INFO, "[SERVER] Stopping server due to thread pool issues\n");
@@ -404,8 +397,6 @@ ERRFUNC SNSstop(SNSServer *server) {
 #endif
 
 	SSL_destroy_context(server->info.ssl_context);
-
-	SSL_terminate();
 
 	sigaction(SIGPIPE, &old_sigaction, NULL);
 
