@@ -7,7 +7,7 @@
 
 //
 
-#include "ResolverData.h"
+#include "types_fwd.h"
 
 #define RingBuffer RingBuffer_ResolverData
 

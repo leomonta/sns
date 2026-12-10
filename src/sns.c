@@ -1,7 +1,10 @@
 #include "sns.h"
 
 #include "responses.h"
+#include "threadpool.h"
 #include "utils.h"
+#include "MiniVector_MessageProcessor.h"
+#include "HttpMessage.h"
 
 #include <errno.h>
 #include <logger.h>

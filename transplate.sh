@@ -34,12 +34,12 @@ printf "MiniMap.c HTTPResponseOption StringOwn\n"
 templetizer -i template/src/MiniMap.c -o src/generated/MiniMap_HTTPResponseOption_StringOwn.c -t HTTPResponseOption StringOwn
 
 printf "RingBuffer.h ResolverData\n"
-templetizer -i template/include/RingBuffer.h -o include/generated/RingBuffer_ResolverData.h -t ResolverData '#include "ResolverData.h"'
+templetizer -i template/include/RingBuffer.h -o include/generated/RingBuffer_ResolverData.h -t ResolverData '#include "types_fwd.h"'
 printf "RingBuffer.c ResolverData\n"
-templetizer -i template/src/RingBuffer.c -o src/generated/RingBuffer_ResolverData.c -t ResolverData
+templetizer -i template/src/RingBuffer.c -o src/generated/RingBuffer_ResolverData.c -t ResolverData '#include "types.h"'
 
 printf "MiniVector.h MessageProcessor\n"
-templetizer -i template/include/MiniVector.h -o include/generated/MiniVector_MessageProcessor.h -t MessageProcessor '#include "HttpMessage.h"'
+templetizer -i template/include/MiniVector.h -o include/generated/MiniVector_MessageProcessor.h -t MessageProcessor '#include "types_fwd.h"'
 printf "MiniVector.c MessageProcessor\n"
 templetizer -i template/src/MiniVector.c -o src/generated/MiniVector_MessageProcessor.c -t MessageProcessor
 

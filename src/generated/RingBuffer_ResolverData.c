@@ -3,9 +3,8 @@
 #include "RingBuffer_ResolverData.h"
 
 #include "logger.h"
-#include "utils.h"
 
-#include <errno.h>
+#include "types.h"
 
 #define RingBuffer RingBuffer_ResolverData
 

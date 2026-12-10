@@ -1,26 +1,7 @@
 #pragma once
 
-#include "threadpool.h"
+#include "types.h"
 
-// this shouldn't be here but it makes sense for preventing cyclic include
-typedef struct {
-	SSL_CTX   *ssl_context;
-	ThreadPool thread_pool;
-	pthread_t  request_acceptor;
-	time_t     start_time;
-	Socket     server_socket;
-} ServerInfo;
-
-typedef struct {
-	StringRef      base_dir;
-	unsigned short tcp_port;
-} SNSSettings;
-
-typedef struct {
-	SNSRoutes   routes;
-	SNSSettings settings;
-	ServerInfo  info;
-} SNSServer;
 
 /**
  * creates the internal structure needed
@@ -68,7 +49,7 @@ ERRFUNC register_route(const StringView *route_name, const MessageProcessor proc
  *
  * @param[in] `route_name` the route to unregistred, if `nullptr` then it removes the fallback processor
  * @param[in] `server` the server from which to unregister the route
- * 
+ *
  * @return an error code describing if and which error occurred
  *  - `NO_OP` the route specified does not exist
  */

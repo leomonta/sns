@@ -7,7 +7,7 @@
 
 // 
 
-#include "HttpMessage.h"
+#include "types_fwd.h"
 
 #define MiniVector MiniVector_MessageProcessor
 

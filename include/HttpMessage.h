@@ -1,57 +1,9 @@
 #pragma once
-#include "MiniMap_HTTPResponseOption_StringOwn.h"
-#include "MiniMap_StringRef_StringRef.h"
 #include "constants.h"
 #include "errcode.h"
+#include "types.h"
 
 #include <stdint.h>
-
-/*
- * I use two representation of an http message for 2 reasons,
- * 1. the inbound include the entire raw message allocated, message used by every stringRef in the struct,
- * the outbound message does not contain the raw message, the parameters (form or query), the requested url and the request method,
- * but makes use of a numeric status code, these differences make the outbound one much smaller
- *
- * 2. the inbound can make use of a lot of const strings, the outbound cannot
- */
-
-typedef struct {
-	char                       *raw_message_a;               // the c string containing the entire header, the _a means it's heap allocated. It might contain decoding artefacts since url decoding happends in place
-	MiniMap_StringRef_StringRef parameters;                  // contain the data sent in the forms and query parameters
-	StringRef                   header_options[RQ_ENUM_LEN]; // an 'hash map' where to store the decoded header options
-	StringRef                   url;                         // the resource asked from the client
-	StringRef                   body;                        // the content of the message, what the message is about. It might contain decoding artefacts since url decoding happends in place
-	HTTPMethod                  method;                      // the appropriate http method, GET, POST, PATCH
-	HTTPVersion                 version;                     // the version of the http header (1.0, 1.1, 2.0, ...)
-} InboundHttpMessage;
-
-typedef struct {
-	MiniMap_HTTPResponseOption_StringOwn header_options; // represent the header as the collection of the single options -> value
-	size_t                               header_len;     // how many bytes are there in the header
-	StringOwn                            body;           // the content of the message, what the message is about
-	uint16_t                             status_code;    // 200, 404, 500, etc etc
-	HTTPVersion                          version;        // the version of the http header (1.0, 1.1, 2.0, ...)
-} OutboundHttpMessage;
-
-/**
- * \fn ErrCode MessageProcessor(const InboundHttpMessage *in_message, OutboundHttpMessage *out_message)
- * User define function that fill in the desired data into the `out_message` and sents the appropriate headers
- *
- * The user should set the headers, the body content and the status code to complete the request. Regardless, a no-op would result in a valid response with status code 204
- * THE HEADERS SHOULD NOT BE ADDED DIRECTLY TO THE UNDERLYING STRUCTURE BUT THE APPROPRIATE METHOD `add_header_option` SHOULD BE USED
- *
- * \param[in] in_message the message received from the client and routed to this `MessageProcessor`.
- *   It is always properly constructed and __should not__ be destroyed.
- * \param[out] out_message the message to send to the client.
- *   It is always properly constructed and __should not__ be destroyed.
- *   It has the following defaults: Status code: 204, Http Version: HTTPT/1.1, Content-length: 0, Server: <Current server version>, Date: <approximate date before the call to this MessageProcessor>
- *
- * \return an error code describing if and which error occurred
- *  - Any ErrCode other than `NO_OP` or `NO_ERROR` will cause the server to ingore the content of the `out_message` and respond with a <500 Internal Server Error> to the client
- */
-typedef ErrCode (*MessageProcessor)(const InboundHttpMessage *in_message, OutboundHttpMessage *out_message);
-
-typedef ErrCode (*OptionsProcessor)(StringRef *a, StringRef *b, InboundHttpMessage *ctx);
 
 /**
  * Reads the given HTTP message `str` ands construct `mex` with the data found

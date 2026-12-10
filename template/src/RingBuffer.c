@@ -1,11 +1,10 @@
-//template<T>
+//template<T, I>
 
 #include "RingBuffer_#T#.h"
 
 #include "logger.h"
-#include "utils.h"
 
-#include <errno.h>
+I
 
 #define RingBuffer RingBuffer_#T#
 

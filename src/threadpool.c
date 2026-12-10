@@ -1,6 +1,5 @@
 #include "threadpool.h"
 
-#include "RingBuffer_ResolverData.h"
 #include "logger.h"
 
 #include <errno.h>

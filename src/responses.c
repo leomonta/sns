@@ -1,4 +1,5 @@
 #include "responses.h"
+#include "HttpMessage.h"
 
 // TODO: A static string that is a correct xxx simple response.
 //

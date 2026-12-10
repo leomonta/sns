@@ -1,7 +1,7 @@
 #pragma once
 
-#include "HttpMessage.h"
 #include "errcode.h"
+#include "types.h"
 
 ERRFUNC NotFound404(const InboundHttpMessage *in, OutboundHttpMessage *out);
 

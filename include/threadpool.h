@@ -1,7 +1,8 @@
 #pragma once
 
+#include "errcode.h"
+#include "types.h"
 
-#include "RingBuffer_ResolverData.h"
 #include <pthread.h>
 #include <semaphore.h>
 #include <sslConn.h>
@@ -10,16 +11,6 @@
 /**
  * A thread pool created exclusively for managing the resolveRequest function
  */
-
-// linked list + other thread related data
-typedef struct {
-	RingBuffer_ResolverData ring_buffer;  // the jobs arranged in a threadBuffer
-	sem_t                   sempahore;    // semaphore to decide how many can get in the critical section
-	pthread_mutex_t         mutex;        // mutex to enter the critical section
-	size_t                  thread_count; // num of threads allocated in *threads
-	pthread_t              *threads;      // array of the pthreads started, it will not change once the tpoll is created
-	bool                    stop;         // should the threads stop
-} ThreadPool;
 
 typedef void *(*GenericFunction)(void *);
 
