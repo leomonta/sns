@@ -277,7 +277,7 @@ static bool is_schema_valid(StringRef schema) {
 	return false;
 }
 
-[[nodiscard]] static ErrCode extract_url(const TargetRegex *regexes, StringRef target, StringRef *url, StringRef *host, StringRef *query) {
+STATIC_ERRFUNC extract_url(const TargetRegex *regexes, StringRef target, StringRef *url, StringRef *host, StringRef *query) {
 
 	regmatch_t matches[10] = {};
 

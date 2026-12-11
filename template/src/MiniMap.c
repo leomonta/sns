@@ -117,7 +117,7 @@ ERRFUNC MiniMap_#K#_#V#_set(MiniMap *map, const K *key, const V *value) {
 	SNS_RET_IF_ERR(err) // can't do much here, it can only fail if growing fails.
 	err = MiniVector_#V#_append(&map->values, value);
 	if (err > NO_OP)  {
-		auto err2 = MiniVector_#K#_remove(&map->keys, map->keys.count - 1);
+		(void)MiniVector_#K#_remove(&map->keys, map->keys.count - 1);
 		return err;
 	}
 

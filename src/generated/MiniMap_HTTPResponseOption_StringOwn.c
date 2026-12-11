@@ -117,7 +117,7 @@ ERRFUNC MiniMap_HTTPResponseOption_StringOwn_set(MiniMap *map, const HTTPRespons
 	SNS_RET_IF_ERR(err) // can't do much here, it can only fail if growing fails.
 	err = MiniVector_StringOwn_append(&map->values, value);
 	if (err > NO_OP)  {
-		auto err2 = MiniVector_HTTPResponseOption_remove(&map->keys, map->keys.count - 1);
+		(void)MiniVector_HTTPResponseOption_remove(&map->keys, map->keys.count - 1);
 		return err;
 	}
 

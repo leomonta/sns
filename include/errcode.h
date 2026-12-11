@@ -29,7 +29,8 @@ typedef enum : uint8_t {
 	ZLIB__COMPRESS_FAILED,                      // zlib returned and unrecoverable error
 } ErrCode;
 
-#define ERRFUNC [[nodiscard]] ErrCode
+#define ERRFUNC        [[nodiscard]] ErrCode
+#define STATIC_ERRFUNC [[nodiscard]] static ErrCode
 
 #define SNS_RET_IF_ERR(code) \
 	if (code > NO_OP) {      \

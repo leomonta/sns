@@ -117,7 +117,7 @@ ERRFUNC MiniMap_StringRef_StringRef_set(MiniMap *map, const StringRef *key, cons
 	SNS_RET_IF_ERR(err) // can't do much here, it can only fail if growing fails.
 	err = MiniVector_StringRef_append(&map->values, value);
 	if (err > NO_OP)  {
-		auto err2 = MiniVector_StringRef_remove(&map->keys, map->keys.count - 1);
+		(void)MiniVector_StringRef_remove(&map->keys, map->keys.count - 1);
 		return err;
 	}
 

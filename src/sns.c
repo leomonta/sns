@@ -39,19 +39,19 @@ static MessageProcessor find_processor(const StringView *url, const SNSRoutes *r
 
 	for (size_t i = 0; i < routes_info->names.count; ++i) {
 		regex_t regex = {};
-		auto    ign   = MiniVector_regex_t_get(&routes_info->regexes, i, &regex);
+		(void)MiniVector_regex_t_get(&routes_info->regexes, i, &regex);
 
 		// if the route is regex, skip this
 		if (memcmp(&regex, &empty_reg, sizeof(regex_t)) != 0) {
 			continue;
 		}
 		StringView name = {};
-		ign             = MiniVector_StringView_get(&routes_info->names, i, &name);
+		(void)MiniVector_StringView_get(&routes_info->names, i, &name);
 
 		// just return the first that is found
 		if (equal_StringView(url, &name)) {
 			MessageProcessor proc = {};
-			ign                   = MiniVector_MessageProcessor_get(&routes_info->processors, i, &proc);
+			(void)MiniVector_MessageProcessor_get(&routes_info->processors, i, &proc);
 			return proc;
 		}
 	}
@@ -60,7 +60,7 @@ static MessageProcessor find_processor(const StringView *url, const SNSRoutes *r
 
 	for (size_t i = 0; i < routes_info->names.count; ++i) {
 		regex_t regex = {};
-		auto    ign   = MiniVector_regex_t_get(&routes_info->regexes, i, &regex);
+		(void)MiniVector_regex_t_get(&routes_info->regexes, i, &regex);
 
 		// if the route is not regex, skip this
 		if (memcmp(&regex, &empty_reg, sizeof(regex_t)) == 0) {
@@ -75,7 +75,7 @@ static MessageProcessor find_processor(const StringView *url, const SNSRoutes *r
 
 		if (code != REG_NOMATCH) {
 			MessageProcessor proc = {};
-			ign                   = MiniVector_MessageProcessor_get(&routes_info->processors, i, &proc);
+			(void)MiniVector_MessageProcessor_get(&routes_info->processors, i, &proc);
 			return proc;
 		}
 	}
@@ -308,7 +308,7 @@ SNS_NO_RETURN static void *proxy_acc_req(void *ptr) {
  * - `THREADPOOL__FAILED_INIT`. The threadpool initialization failed
  *     Nothing was constructed and nothing needs to be destroyed
  */
-[[nodiscard]] static ErrCode setup(SNSServer *server) {
+STATIC_ERRFUNC setup(SNSServer *server) {
 
 	errno = 0;
 
@@ -538,19 +538,19 @@ ERRFUNC unregister_route(const StringView *route_name, SNSServer *server) {
 	for (size_t i = 0; i < server->routes.names.count; ++i) {
 		StringView name = {};
 		// this can't fail because the index is bounded
-		auto ign        = MiniVector_StringView_get(&server->routes.names, i, &name);
+		(void)MiniVector_StringView_get(&server->routes.names, i, &name);
 		if (equal_sized_strings(route_name->str, route_name->len, name.str, name.len)) {
 
 			regex_t regex = {};
 			regex_t empty = {};
 			// these can't fail because the index is bounded
-			ign           = MiniVector_regex_t_get(&server->routes.regexes, i, &regex);
+			(void)MiniVector_regex_t_get(&server->routes.regexes, i, &regex);
 			if (memcmp(&regex, &empty, sizeof(regex_t)) != 0) {
 				regfree(&regex);
 			}
-			ign = MiniVector_regex_t_remove(&server->routes.regexes, i);
-			ign = MiniVector_StringView_remove(&server->routes.names, i);
-			ign = MiniVector_MessageProcessor_remove(&server->routes.processors, i);
+			(void)MiniVector_regex_t_remove(&server->routes.regexes, i);
+			(void)MiniVector_StringView_remove(&server->routes.names, i);
+			(void)MiniVector_MessageProcessor_remove(&server->routes.processors, i);
 
 			return NO_ERROR;
 		}
