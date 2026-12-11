@@ -3,6 +3,7 @@
 #include "errcode.h"
 #include "types.h"
 
+#include <regex.h>
 #include <stdint.h>
 
 /**
@@ -37,7 +38,7 @@
  *     Body parsing halted midway, the values stored are correct but some options might be missing.
  *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __should__ be destroyed
  */
-ERRFUNC create_InboundHttpMessage(char *str, InboundHttpMessage *mex);
+ERRFUNC create_InboundHttpMessage(char *str, const TargetRegex *regexes, InboundHttpMessage *mex);
 
 /**
  * Frees all the associated resources and zeroes all the fields
@@ -91,7 +92,7 @@ ERRFUNC destroy_OutboundHttpMessage(OutboundHttpMessage *mex);
  * - `PARSING_HEADER__INVALID_URL`: the url is either blank or does not follow the specifications.
  *     All the query parameters have been parsed, but the url and body are still not validated.
  */
-ERRFUNC decompose_header(const StringRef *raw_header, InboundHttpMessage *msg);
+ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes, InboundHttpMessage *msg);
 
 /**
  * Analyzes the incoming request for form data / other parameters and puts the result in the given message

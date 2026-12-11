@@ -30,7 +30,7 @@ struct InboundHttpMessage {
 	StringRef                   header_options[RQ_ENUM_LEN]; // an 'hash map' where to store the decoded header options
 	StringRef                   url;                         // the resource asked from the client, it may have `len == 0` if the request received from the client was in absolute form
 	StringRef                   body;                        // the content of the message, what the message is about. It might contain decoding artefacts since url decoding happends in place
-	StringRef                   host;                        // the host of the autority part of the target, if present, else `{}`
+	StringRef                   host;                        // the host of the autority part of the target, if present, else empty
 	HTTPMethod                  method;                      // the appropriate http method, GET, POST, PATCH
 	HTTPVersion                 version;                     // the version of the http header (1.0, 1.1, 2.0, ...)
 };
@@ -42,7 +42,6 @@ struct OutboundHttpMessage {
 	uint16_t                             status_code;    // 200, 404, 500, etc etc
 	HTTPVersion                          version;        // the version of the http header (1.0, 1.1, 2.0, ...)
 };
-
 
 typedef ErrCode (*OptionsProcessor)(StringRef *a, StringRef *b, InboundHttpMessage *ctx);
 

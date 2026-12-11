@@ -5,12 +5,15 @@
 #include "constants.h"
 #include "utils.h"
 
+#include <arpa/inet.h>
 #include <assert.h>
+#include <ctype.h>
 #include <logger.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
-ERRFUNC create_InboundHttpMessage(char *str, InboundHttpMessage *mex) {
+ERRFUNC create_InboundHttpMessage(char *str, const TargetRegex *regexes, InboundHttpMessage *mex) {
 
 	*mex = (InboundHttpMessage){};
 
@@ -36,7 +39,7 @@ ERRFUNC create_InboundHttpMessage(char *str, InboundHttpMessage *mex) {
 	auto err = MiniMap_StringRef_StringRef_make(10, equal_StringRef, &mex->parameters);
 	SNS_RET_IF_ERR(err)
 
-	err = decompose_header(&header, mex);
+	err = decompose_header(&header, regexes, mex);
 	SNS_RET_IF_ERR(err)
 
 	err = decompose_message(mex);
@@ -83,7 +86,7 @@ ERRFUNC add_to_header_options(StringRef *key, StringRef *val, InboundHttpMessage
 
 	StringView key_v = {key->str, key->len};
 	auto       index = get_header_options_code(&key_v);
-	StringRef empty = {};
+	StringRef  empty = {};
 	if (val == nullptr) {
 		// null value -> empty value
 		val = &empty;
@@ -108,8 +111,8 @@ ERRFUNC add_to_params(StringRef *key, StringRef *val, InboundHttpMessage *ctx) {
 	StringView key_v = {key->str, key->len};
 	auto       err   = url_decode(key, &key_v, true);
 	SNS_RET_IF_ERR(err) // If I were to ignore the error (__MALFORMED_PERCENT_ENCODING) the user of the lib could see an incorrect value
-	                // and thus would need to check every single parameter
-	                // so we stop the parsing here
+	                    // and thus would need to check every single parameter
+	                    // so we stop the parsing here
 
 	StringRef empty = {};
 	if (val == nullptr) {
@@ -122,7 +125,259 @@ ERRFUNC add_to_params(StringRef *key, StringRef *val, InboundHttpMessage *ctx) {
 	return MiniMap_StringRef_StringRef_set(&ctx->parameters, key, val); // if it return FAILED_ALLOCATION can't do much about it other than stopping parsing
 }
 
-ERRFUNC decompose_header(const StringRef *raw_header, InboundHttpMessage *msg) {
+static bool is_port_valid(StringRef port) {
+
+	if (port.len > 5) {
+		return false;
+	}
+
+	size_t portnum = 0;
+	for (size_t i = 0; i < port.len; ++i) {
+		auto chr = port.str[i];
+		if (chr < '0' || chr > '9') {
+			return false;
+		}
+		portnum = (portnum * 10) + (size_t)(chr - '0');
+	}
+
+	// can't be negative because '-' is caught in the loop
+	// can't overflow because a size_t is bigger than 99999
+	return portnum < 65536;
+}
+
+static bool is_ipv4_valid(StringRef host) {
+
+	if (host.len < 7) {
+		return false; // "0.0.0.0 is the shortest
+	}
+
+	char buff[INET_ADDRSTRLEN];
+
+	if (host.len >= sizeof(buff)) {
+		return false;
+	}
+
+	memcpy(buff, host.str, host.len);
+
+	buff[host.len] = '\0'; // inet_pton wants a C string
+	struct in_addr addr;
+	// thank god `inet_pton` exixts.
+	// We don't care about the actual conversion, only whether there are errors
+	return inet_pton(AF_INET, buff, &addr) == 1;
+}
+
+static bool is_ipv6_valid(StringRef host) {
+
+	if (host.len < 4 || host.str[host.len - 1] != ']') {
+		return false; // "[::]" is the shortest
+	}
+
+	char   buff[INET6_ADDRSTRLEN];
+	size_t n = host.len - 2;
+
+	if (n >= sizeof(buff)) {
+		return false;
+	}
+
+	memcpy(buff, host.str + 1, n);
+
+	buff[n] = '\0'; // inet_pton wants a C string
+	struct in6_addr addr;
+	// 6thank god `inet_pton` exixts.
+	// We don't care about the actual conversion, only whether there are errors
+	return inet_pton(AF_INET6, buff, &addr) == 1;
+}
+
+static bool is_name_valid(StringRef host) {
+	// RFC 1123: labels of letters, digits and '-', 1-63 characters, not starting or ending with '-',
+	// 253 in all, separated by dots;
+	size_t end = host.len;
+
+	// traling dot is allowed
+	if (end > 0 && host.str[end - 1] == '.') {
+		--end;
+	}
+
+	if (end == 0 || end > 253) {
+		return false;
+	}
+
+	size_t section_len = 0;
+	for (size_t i = 0; i < end; ++i) {
+		char chr = host.str[i];
+		if (chr == '.') {
+			// -. || ..
+			// a section has to be at least a char wide and can't end with '-'
+			if (section_len == 0 || host.str[i - 1] == '-') {
+				return false;
+			}
+			section_len = 0;
+			continue;
+		}
+
+		if (!isalnum(chr)) {
+			// neither alpha nor a a dash, it's an illegal character
+			if (chr != '-') {
+				return false;
+			}
+
+			// only alphanumeric can be at the start (or end) 
+			if (section_len == 0) {
+				return false;
+			}
+		}
+		++section_len;
+		if (section_len > 63) {
+			return false;
+		}
+	}
+	// last section has be > 0 && not end in '-'
+	return section_len != 0 && host.str[end - 1] != '-';
+}
+
+static bool is_host_valid(StringRef host) {
+	if (host.len == 0) {
+		return false;
+	}
+
+	if (host.str[0] == '[') {
+		return is_ipv6_valid(host);
+	}
+
+	// A last part made of digits only means an IPv4 address ("1.2.3.4", but also "1.2.3" or "999.1.1.1"):
+	// it has to be a valid one, and an IPv4 address has no trailing dot. Everything else has to be a valid name.
+	StringRef name = host;
+	if (name.str[name.len - 1] == '.') {
+		--name.len;
+	}
+	size_t last = name.len;
+	while (last > 0 && name.str[last - 1] != '.') {
+		--last;
+	}
+
+	bool numeric_last = last < name.len;
+	for (size_t i = last; numeric_last && i < name.len; ++i) {
+		numeric_last = name.str[i] >= '0' && name.str[i] <= '9';
+	}
+
+	if (numeric_last) {
+		return name.len == host.len && is_ipv4_valid(host);
+	}
+	return is_name_valid(host);
+}
+
+static bool is_schema_valid(StringRef schema) {
+	if (schema.len == 5 && strncasecmp(schema.str, "https", 5) == 0) {
+		return true;
+	}
+	if (schema.len == 4 && strncasecmp(schema.str, "http", 4) == 0) {
+		return true;
+	}
+
+	return false;
+}
+
+[[nodiscard]] static ErrCode extract_url(const TargetRegex *regexes, StringRef target, StringRef *url, StringRef *host, StringRef *query) {
+
+	regmatch_t matches[10] = {};
+
+	matches[0] = (regmatch_t){
+	    .rm_so = 0,
+	    .rm_eo = clamp_to_positive_int(target.len), // technically truncating the legnth here but if someone is going to send me a request with a url 2^32 char long (4GiB) we have other problems
+	};
+	auto code = regexec(&regexes->full_regex, target.str, 10, matches, REG_STARTEND);
+
+	if (code == REG_NOMATCH) {
+		llog(LOG_ERROR, "[PARSING] Invalid target\n");
+		return PARSING_HEADER__INVALID_URL;
+	}
+
+	StringRef schema   = {target.str + matches[2].rm_so, (size_t)(matches[2].rm_eo - matches[2].rm_so)};
+	StringRef auth     = {target.str + matches[4].rm_so, (size_t)(matches[4].rm_eo - matches[4].rm_so)};
+	StringRef r_url    = {target.str + matches[5].rm_so, (size_t)(matches[5].rm_eo - matches[5].rm_so)};
+	StringRef r_query  = {target.str + matches[7].rm_so, (size_t)(matches[7].rm_eo - matches[7].rm_so)};
+	StringRef fragment = {target.str + matches[8].rm_so, (size_t)(matches[8].rm_eo - matches[8].rm_so)};
+
+	if (fragment.len != 0) {
+		llog(LOG_ERROR, "[HEADER] Fragment specified in target (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+		return PARSING_HEADER__INVALID_URL;
+	}
+
+	if ((schema.len != 0 && auth.len == 0) || (schema.len == 0 && auth.len != 0)) {
+		llog(LOG_ERROR, "[HEADER] Erroneous absolute form target (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+		return PARSING_HEADER__INVALID_URL;
+	}
+
+	if (!is_schema_valid(schema) && schema.len != 0) {
+		llog(LOG_ERROR, "[HEADER] Invalid target's schema (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+		return PARSING_HEADER__INVALID_URL;
+	}
+
+	// normal url `/a/b/c?a=b&c=d`
+	if (auth.len == 0) {
+		// then the url has to exist
+		if (r_url.len == 0) {
+			llog(LOG_ERROR, "[HEADER] Url null (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+			return PARSING_HEADER__INVALID_URL;
+		}
+		if (r_url.str[0] != '/') {
+			llog(LOG_ERROR, "[HEADER] Url starts without '/' (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+			return PARSING_HEADER__INVALID_URL;
+		}
+	} else {
+		// absolute form url `https://host.com/a/b/c?a=b&c=d`
+		if (r_query.len == 0 && r_url.len == 0) {
+			// this target `https://host.com` is invalid
+			llog(LOG_ERROR, "[HEADER] Url null (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+			return PARSING_HEADER__INVALID_URL;
+		}
+		// whereas this one `https://host.com?a=b` is invalid
+	}
+
+	*url   = r_url;
+	*query = r_query;
+
+	if (auth.len > 0) {
+
+		regmatch_t auth_matches[6] = {};
+
+		auth_matches[0] = (regmatch_t){
+		    .rm_so = 0,
+		    .rm_eo = clamp_to_positive_int(auth.len), // technically truncating the legnth here but if someone is going to send me a request with a url 2^32 char long (4GiB) we have other problems
+		};
+		code = regexec(&regexes->auth_regex, auth.str, 6, auth_matches, REG_STARTEND);
+
+		if (code == REG_NOMATCH) {
+			llog(LOG_ERROR, "[PARSING] Invalid authority in the target\n");
+			return PARSING_HEADER__INVALID_URL;
+		}
+
+		StringRef user   = {auth.str + auth_matches[2].rm_so, (size_t)(auth_matches[2].rm_eo - auth_matches[2].rm_so)};
+		StringRef r_host = {auth.str + auth_matches[3].rm_so, (size_t)(auth_matches[3].rm_eo - auth_matches[3].rm_so)};
+		StringRef port   = {auth.str + auth_matches[5].rm_so, (size_t)(auth_matches[5].rm_eo - auth_matches[5].rm_so)};
+
+		if (user.len != 0) {
+			llog(LOG_ERROR, "[HEADER] Userinfo not allowed in the request target (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+			return PARSING_HEADER__INVALID_URL;
+		}
+
+		if (!is_port_valid(port)) {
+			llog(LOG_ERROR, "[HEADER] Invalid target's port (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+			return PARSING_HEADER__INVALID_URL;
+		}
+
+		if (!is_host_valid(r_host)) {
+			llog(LOG_ERROR, "[HEADER] Invalid target's host (%.*s)\n", clamp_to_positive_int(target.len), target.str);
+			return PARSING_HEADER__INVALID_URL;
+		}
+
+		*host = (StringRef){r_host.str, r_host.len};
+	}
+
+	return NO_ERROR;
+}
+
+ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes, InboundHttpMessage *msg) {
 
 	// the first line should be "METHOD URL HTTP/Version"
 
@@ -173,31 +428,26 @@ ERRFUNC decompose_header(const StringRef *raw_header, InboundHttpMessage *msg) {
 		return PARSING_HEADER__MALFORMED_REQUEST_LINE;
 	}
 	// the url is 1 char after the method, and long the distance between the two spaces - 1
-	msg->url = (StringRef){request_line.str + method_ref.len + 1, (size_t)(second_space - first_space) - 1};
+	auto target = (StringRef){request_line.str + method_ref.len + 1, (size_t)(second_space - first_space) - 1};
 
-	// Now checks if there are query parameters
-	// the position of the query parameter marker (if present)
-	auto qmark = strnchr(msg->url.str, '?', msg->url.len);
+	// OPTIONS * case
+	if (msg->method == HTTP_OPTIONS && target.len == 1 && target.str[0] == '*') {
+		msg->url = target;
+	} else {
 
-	if (qmark != nullptr) {
-		auto query_start = (size_t)(qmark - msg->url.str);
-		// limit the url to before the '?'
+		StringRef query = {};
+		auto      err   = extract_url(regexes, target, &msg->url, &msg->host, &query);
+		SNS_RET_IF_ERR(err)
 
-		// confine the parameters in a single stringRef excluding the '?'
-		StringRef query_parameters = {msg->url.str + query_start + 1, msg->url.len - query_start - 1};
-		msg->url.len               = query_start;
-		auto err                   = parse_options(&query_parameters, add_to_params, "&", '=', msg);
+		if (query.len != 0) {
+			err = parse_options(&query, add_to_params, "&", '=', msg);
+			SNS_RET_IF_ERR(err)
+		}
+
+		StringView url_v = {msg->url.str, msg->url.len};
+		err              = url_decode(&msg->url, &url_v, false);
 		SNS_RET_IF_ERR(err)
 	}
-
-	if (msg->url.len == 0) {
-		llog(LOG_ERROR, "[HEADER] Url null (%.*s)\n", clamp_to_positive_int(request_line.len), request_line.str);
-		return PARSING_HEADER__INVALID_URL;
-	}
-
-	StringView url_v = {msg->url.str, msg->url.len};
-	auto       err   = url_decode(&msg->url, &url_v, false);
-	SNS_RET_IF_ERR(err)
 
 	if (request_line_end == raw_header->str + raw_header->len) {
 		return NO_ERROR;

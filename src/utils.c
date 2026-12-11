@@ -13,7 +13,6 @@
 // these are thread local to prevent an allocation, if the values need to persist past a print, or similar, they need to be stored somewhere else
 static thread_local char buffer[80];
 static thread_local char digits_str_buffer[41]; // enough to represent 2^128, null terminator and then some
-						//
 
 StringView getUTC() {
 
@@ -223,7 +222,7 @@ const char *strnstr(const char *haystack, const char *needle, const size_t count
 
 	size_t Itr = 0;
 
-	for (size_t i = 0; i < count && haystack[i] != '\0' ; ++i) {
+	for (size_t i = 0; i < count && haystack[i] != '\0'; ++i) {
 
 		if (haystack[i] == needle[Itr]) {
 			++Itr;

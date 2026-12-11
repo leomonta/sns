@@ -1,10 +1,10 @@
 #include "sns.h"
 
+#include "HttpMessage.h"
+#include "MiniVector_MessageProcessor.h"
 #include "responses.h"
 #include "threadpool.h"
 #include "utils.h"
-#include "MiniVector_MessageProcessor.h"
-#include "HttpMessage.h"
 
 #include <errno.h>
 #include <logger.h>
@@ -116,7 +116,7 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		goto cleanup; // https://thephd.dev/assets/img/2025/06/raw%20goto.jpg
 	}
 
-	auto err = create_InboundHttpMessage(request, &inbound_mex);
+	auto err = create_InboundHttpMessage(request, &routes_info->target_regexes, &inbound_mex);
 	if (err > NO_OP) {
 
 		if (err == FAILED_ALLOCATION) {
@@ -412,6 +412,10 @@ ERRFUNC create_SNSServer(SNSServer *server) {
 
 	*server = (SNSServer){};
 
+	// this shuoud be an always valid pattern
+	regcomp(&server->routes.target_regexes.full_regex, "^(([^:/?# [:cntrl:]]+):)?(//([^/?# [:cntrl:]]*))?([^?# [:cntrl:]]*)(\\?([^# [:cntrl:]]*))?(#(.*))?$", REG_EXTENDED | REG_ICASE);
+	regcomp(&server->routes.target_regexes.auth_regex, "^(([^@]*)@)?(\\[[^]]*\\]|[^:]*)(:([0-9]*))?$", REG_EXTENDED | REG_ICASE);
+
 	// there is no need yet for comparing regex
 	auto err = MiniVector_regex_t_make(10, &server->routes.regexes);
 	SNS_RET_IF_ERR(err)
@@ -438,6 +442,9 @@ ERRFUNC create_SNSServer(SNSServer *server) {
 ERRFUNC destroy_SNSServer(SNSServer *server) {
 
 	regex_t empty = {};
+
+	regfree(&server->routes.target_regexes.full_regex);
+	regfree(&server->routes.target_regexes.auth_regex);
 
 	for (size_t i = 0; i < server->routes.regexes.count; ++i) {
 		regex_t regex = {};
@@ -471,7 +478,7 @@ ERRFUNC register_route(const StringView *route_name, const MessageProcessor proc
 	regex_t reg = {};
 
 	if (regex) {
-		char    *buff = malloc(route_name->len + 1);
+		char *buff = malloc(route_name->len + 1);
 		SNS_TEST_ALLOC(buff);
 		// regcomp wants a null terminated string
 		memcpy(buff, route_name->str, route_name->len);
