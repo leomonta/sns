@@ -13,34 +13,62 @@
 #include <string.h>
 #include <strings.h>
 
-ERRFUNC create_InboundHttpMessage(char *str, const TargetRegex *regexes, InboundHttpMessage *mex) {
+static void clean_parameter_map(MiniMap_StringRef_StringRef *map) {
+	map->keys.count = 0;
+	map->values.count = 0;
+}
 
-	*mex = (InboundHttpMessage){};
+ERRFUNC create_InboundHttpMessage(StringOwn data, const TargetRegex *regexes, InboundHttpMessage *mex) {
 
-	auto msg_len = strlen(str);
-
-	mex->raw_message_a = str;
+	mex->raw_message_a = data;
 
 	// body and header are divided by two newlines
-	auto msg_separator = strstr(mex->raw_message_a, "\r\n\r\n");
+	auto msg_separator = strnstr(mex->raw_message_a.str, "\r\n\r\n", data.len);
 
 	if (msg_separator == NULL) {
 		llog(LOG_ERROR, "Missing '\\r\\n\\r\\n' in between the message body and header\n");
-		return PARSING_HEADER__MALFORMED_REQUEST;
+		return PARSING_HEADER__MISSING_BLANK;
 	}
 
-	unsigned long header_len = (unsigned long)(msg_separator - mex->raw_message_a);
+	unsigned long header_len = (unsigned long)(msg_separator - data.str);
 
-	StringRef header = (StringRef){mex->raw_message_a, header_len};
-	mex->body        = (StringRef){mex->raw_message_a + header_len + 4, msg_len - header_len - 4};
+	StringRef header = (StringRef){data.str, header_len};
+	mex->body        = (StringRef){data.str + header_len + 4, data.len - header_len - 4};
 
 	// now i have the two stringRefs to the body and the header
 
-	auto err = MiniMap_StringRef_StringRef_make(10, equal_StringRef, &mex->parameters);
+	if (mex->parameters.keys.data == nullptr) {
+		auto err = MiniMap_StringRef_StringRef_make(10, equal_StringRef, &mex->parameters);
+		SNS_RET_IF_ERR(err)
+	}
+
+	// if the map is new this does nothing
+	// if the map is old and full of references to now freed memory this avoids use after free
+	// if the map is old and full of references to still valid memory this makes me do double work. But takes care of the case above
+	clean_parameter_map(&mex->parameters);
+
+	auto err = decompose_header(&header, regexes, mex);
 	SNS_RET_IF_ERR(err)
 
-	err = decompose_header(&header, regexes, mex);
-	SNS_RET_IF_ERR(err)
+	StringRef res = mex->header_options[RQ_CONTENT_LENGTH];
+	if (res.len != 0) {
+		long long content_len;
+		auto      succ = string_to_num((StringView){res.str, res.len}, &content_len);
+		if (!succ) {
+			llog(LOG_ERROR, "[HEADER] Non numeric value in the Content-Length\n");
+			return PARSING_HEADER__FAILED;
+		}
+
+		if ((size_t)(content_len) > mex->body.len) {
+			// there may be data in the receive buffer
+			return PARSING_HEADER__MISSING_DATA;
+		}
+		if ((size_t)(content_len) < mex->body.len) {
+			// this is an error instead
+			llog(LOG_ERROR, "[HEADER] Erroneous value in Content-Length (%lld) smaller than body size (%zu)\n", content_len, mex->body.len);
+			return PARSING_HEADER__MALFORMED_REQUEST;
+		}
+	}
 
 	err = decompose_message(mex);
 	SNS_RET_IF_ERR(err)
@@ -50,8 +78,9 @@ ERRFUNC create_InboundHttpMessage(char *str, const TargetRegex *regexes, Inbound
 
 ERRFUNC destroy_InboundHttpMessage(InboundHttpMessage *mex) {
 
-	if (mex->raw_message_a != nullptr) {
-		free(mex->raw_message_a);
+	if (mex->raw_message_a.str != nullptr) {
+		free(mex->raw_message_a.str);
+		mex->raw_message_a = (StringOwn){};
 	}
 
 	auto err = MiniMap_StringRef_StringRef_destroy(&mex->parameters);
@@ -221,7 +250,7 @@ static bool is_name_valid(StringRef host) {
 				return false;
 			}
 
-			// only alphanumeric can be at the start (or end) 
+			// only alphanumeric can be at the start (or end)
 			if (section_len == 0) {
 				return false;
 			}
@@ -377,17 +406,18 @@ STATIC_ERRFUNC extract_url(const TargetRegex *regexes, StringRef target, StringR
 	return NO_ERROR;
 }
 
-ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes, InboundHttpMessage *msg) {
+ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes, InboundHttpMessage *mex) {
 
 	// the first line should be "METHOD URL HTTP/Version"
 
+	// this is the request line
 	//  0 |1|    2   | [optional]
 	// GET / HTTP/1.1\r\n
 
 	const char *request_line_end = strnstr(raw_header->str, "\r\n", raw_header->len);
 	size_t      request_line_len;
 	if (request_line_end == nullptr) {
-		// a request line without \r\n so it's ok
+		// a request line without \r\n it's ok
 		// but that means that the reuest line is the entire header
 		request_line_len = raw_header->len;
 		request_line_end = raw_header->str + raw_header->len;
@@ -416,14 +446,14 @@ ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes
 	StringView version_ref = {second_space + 1, (size_t)(request_line_end - second_space) - 1};
 
 	// actually storing the values in the object
-	msg->method = get_method_code(&method_ref);
-	if (msg->method == HTTP_INVALID_METHOD) {
+	mex->method = get_method_code(&method_ref);
+	if (mex->method == HTTP_INVALID_METHOD) {
 		llog(LOG_ERROR, "[HEADER] Invalid Http Method (%.*s)\n", clamp_to_positive_int(method_ref.len), method_ref.str);
 		return PARSING_HEADER__MALFORMED_REQUEST_LINE;
 	}
 
-	msg->version = get_version_code(&version_ref);
-	if (msg->version == HTTP_VER_UNKN) {
+	mex->version = get_version_code(&version_ref);
+	if (mex->version == HTTP_VER_UNKN) {
 		llog(LOG_ERROR, "[HEADER] Invalid Http Version (%.*s)\n", clamp_to_positive_int(version_ref.len), version_ref.str);
 		return PARSING_HEADER__MALFORMED_REQUEST_LINE;
 	}
@@ -431,24 +461,25 @@ ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes
 	auto target = (StringRef){request_line.str + method_ref.len + 1, (size_t)(second_space - first_space) - 1};
 
 	// OPTIONS * case
-	if (msg->method == HTTP_OPTIONS && target.len == 1 && target.str[0] == '*') {
-		msg->url = target;
+	if (mex->method == HTTP_OPTIONS && target.len == 1 && target.str[0] == '*') {
+		mex->url = target;
 	} else {
 
 		StringRef query = {};
-		auto      err   = extract_url(regexes, target, &msg->url, &msg->host, &query);
+		auto      err   = extract_url(regexes, target, &mex->url, &mex->host, &query);
 		SNS_RET_IF_ERR(err)
 
 		if (query.len != 0) {
-			err = parse_options(&query, add_to_params, "&", '=', msg);
+			err = parse_options(&query, add_to_params, "&", '=', mex);
 			SNS_RET_IF_ERR(err)
 		}
 
-		StringView url_v = {msg->url.str, msg->url.len};
-		err              = url_decode(&msg->url, &url_v, false);
+		StringView url_v = {mex->url.str, mex->url.len};
+		err              = url_decode(&mex->url, &url_v, false);
 		SNS_RET_IF_ERR(err)
 	}
 
+	// if the header is comprised only of the request line I'm done here
 	if (request_line_end == raw_header->str + raw_header->len) {
 		return NO_ERROR;
 	}
@@ -456,13 +487,13 @@ ERRFUNC decompose_header(const StringRef *raw_header, const TargetRegex *regexes
 	auto      header_start   = (size_t)(request_line_end - raw_header->str);
 	StringRef header_options = {raw_header->str + header_start + 2, raw_header->len - header_start - 2};
 
-	return parse_options(&header_options, add_to_header_options, "\r\n", ':', msg);
+	return parse_options(&header_options, add_to_header_options, "\r\n", ':', mex);
 }
 
-ERRFUNC decompose_message(InboundHttpMessage *msg) {
+ERRFUNC decompose_message(InboundHttpMessage *mex) {
 	// if the client is sending some form data or other type od data we need to parse that
 
-	auto content_type = msg->header_options[RQ_CONTENT_TYPE];
+	auto content_type = mex->header_options[RQ_CONTENT_TYPE];
 
 	StringView content_type_v = {content_type.str, content_type.len};
 
@@ -477,11 +508,11 @@ ERRFUNC decompose_message(InboundHttpMessage *msg) {
 	if (equal_case_StringView(&form_urlencoded, &content_type_v)) {
 		// the fields are separated from each others with a "&" and key -> value are separated with "="
 		// plus they are encoded as a URL
-		return parse_options(&msg->body, add_to_params, "&", '=', msg);
+		return parse_options(&mex->body, add_to_params, "&", '=', mex);
 
 		// type two, plain text
 	} else if (equal_case_StringView(&text_plain, &content_type_v)) {
-		return parse_options(&msg->body, add_to_params, "\r\n", '=', msg);
+		return parse_options(&mex->body, add_to_params, "\r\n", '=', mex);
 
 		// type three, multipart form-data
 	}

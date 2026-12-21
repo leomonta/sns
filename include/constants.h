@@ -247,50 +247,8 @@ static const StringView header_response_options_str[] = {
     TO_STRINGVIEW("Status"),
 };
 
-// keeping this for consistency with the other strings
-// but this should not be used
-static const StringView reason_phrases_str[] = {
-    TO_STRINGVIEW("Continue"),
-    TO_STRINGVIEW("Switching Protocols"),
-    TO_STRINGVIEW("OK"),
-    TO_STRINGVIEW("Created"),
-    TO_STRINGVIEW("Accepted"),
-    TO_STRINGVIEW("Non-Authoritative Information"),
-    TO_STRINGVIEW("No Content"),
-    TO_STRINGVIEW("Reset Content"),
-    TO_STRINGVIEW("Partial Content"),
-    TO_STRINGVIEW("Multiple Choices"),
-    TO_STRINGVIEW("Moved Permanently"),
-    TO_STRINGVIEW("Found"),
-    TO_STRINGVIEW("See Other"),
-    TO_STRINGVIEW("Not Modified"),
-    TO_STRINGVIEW("Use Proxy"),
-    TO_STRINGVIEW("Temporary Redirect"),
-    TO_STRINGVIEW("Bad Request"),
-    TO_STRINGVIEW("Unauthorized"),
-    TO_STRINGVIEW("Payment Required"),
-    TO_STRINGVIEW("Forbidden"),
-    TO_STRINGVIEW("Not Found"),
-    TO_STRINGVIEW("Method Not Allowed"),
-    TO_STRINGVIEW("Not Acceptable"),
-    TO_STRINGVIEW("Proxy Authentication Required"),
-    TO_STRINGVIEW("Request Time-out"),
-    TO_STRINGVIEW("Conflict"),
-    TO_STRINGVIEW("Gone"),
-    TO_STRINGVIEW("Length Required"),
-    TO_STRINGVIEW("Precondition Failed"),
-    TO_STRINGVIEW("Request Entity Too Large"),
-    TO_STRINGVIEW("Request-URI Too Large"),
-    TO_STRINGVIEW("Unsupported Media Type"),
-    TO_STRINGVIEW("Requested range not satisfiable"),
-    TO_STRINGVIEW("Expectation Failed"),
-    TO_STRINGVIEW("Internal Server Error"),
-    TO_STRINGVIEW("Not Implemented"),
-    TO_STRINGVIEW("Bad Gateway"),
-    TO_STRINGVIEW("Service Unavailable"),
-    TO_STRINGVIEW("Gateway Time-out"),
-    TO_STRINGVIEW("HTTP Version not supported")};
-
+// how many times the server will retry to receive more data from the connection if it can't parse the received request
+#define SNS_MAX_RECEIVE_WAIT 10'000 // ms
 
 #define SNS_VERSION_MAJOR 5
 #define SNS_VERSION_MINOR 0

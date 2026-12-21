@@ -6,11 +6,13 @@
 #include "threadpool.h"
 #include "utils.h"
 
+#include <assert.h>
 #include <errno.h>
 #include <logger.h>
 #include <poll.h>
 #include <regex.h>
 #include <signal.h>
+#include <unistd.h>
 
 #ifndef NO_THREADING
 #	define SNS_NO_RETURN     [[noreturn]]
@@ -22,8 +24,8 @@
 
 static struct sigaction old_sigaction = {};
 
-//                                                                    111 1 1111112222222222 3 33333333344444444445555555555666666 6 666777777777777777 7 7
-//                                                          0123456789012 3 4567890123456789 0 12345678901234567890123456789012345 6 789012345678901234 5 6
+//                                                                    111 1 1111112222222222 3 333333333444444444455555555556666666 6 667777777777888888 8 8 8 8
+//                                                          0123456789012 3 4567890123456789 0 123456789012345678901234567890123456 7 890123456789012345 6 7 8 9
 static char   RESPONSE_GENERIC_INTERNAL_SERVER_ERROR[]   = "HTTP/1.1 xxx \r\nServer: sns/5.0\r\nDate: Thu, 01 Jan 1997 00:00:00 GMT\r\nContent-Length: 0\r\n\r\n";
 static size_t RESPONSE_GENERIC_INTERNAL_SERVER_ERROR_LEN = sizeof(RESPONSE_GENERIC_INTERNAL_SERVER_ERROR) - 1;
 
@@ -104,30 +106,63 @@ static void send500(SSL *ssl_connection, Socket client_socket) {
  */
 static void resolve_request(SSL *ssl_connection, const Socket client_socket, const SNSRoutes *routes_info) {
 
-	// ---------------------------------------------------------------------- RECEIVE
-	char              *request        = nullptr;
-	size_t             size           = 0;
-	auto               bytes_received = SSL_receive_record(ssl_connection, client_socket, &size, &request);
-	MessageProcessor   processor      = nullptr; // this is kept here to so an erlier error can set it to a default known value (like 400 Bad Request)
-	InboundHttpMessage inbound_mex    = {};
-	// received some bytes
-	if (bytes_received <= 0) {
-		free(request);
-		goto cleanup; // https://thephd.dev/assets/img/2025/06/raw%20goto.jpg
-	}
+	char              *request     = nullptr;
+	size_t             size        = 0;
+	MessageProcessor   processor   = nullptr; // this is kept here to so an erlier error can set it to a default known value (like 400 Bad Request)
+	InboundHttpMessage inbound_mex = {};
+	bool               do_retry    = true;
 
-	auto err = create_InboundHttpMessage(request, &routes_info->target_regexes, &inbound_mex);
-	if (err > NO_OP) {
+	struct timespec start_time = {};
+	clock_gettime(CLOCK_BOOTTIME, &start_time); // I don't really know the resolution of `CLOCK_BOOTTIME` but even if it is seconds it's not that big of a deal
+	do {
 
-		if (err == FAILED_ALLOCATION) {
-			send500(ssl_connection, client_socket);
-			goto cleanup;
+		// ---------------------------------------------------------------------- RECEIVE
+		auto err_code = SSL_receive_record(ssl_connection, client_socket, &size, &request);
+
+		auto client_msg = (StringOwn){request, (size_t)(size)};
+		// unrecoverable error, failed allocation or client quit
+		if (err_code >= -3 && err_code <= -1) {
+			inbound_mex.raw_message_a = client_msg;
+
+			goto cleanup; // https://thephd.dev/assets/img/2025/06/raw%20goto.jpg
 		}
 
-		llog(LOG_WARNING, "[SERVER] Client made an invalid request, responding with <400 Bad Request> \n");
+		// it is possible that the last segment went over the limit, so I try to parse the message and don't try again if it can't be parsed
+		if (err_code == -4) {
+			do_retry = false;
+		}
 
-		processor = BadRequest400;
-	}
+		auto err = create_InboundHttpMessage(client_msg, &routes_info->target_regexes, &inbound_mex);
+
+		if (err > NO_OP) {
+			if (err == FAILED_ALLOCATION) {
+				send500(ssl_connection, client_socket);
+				goto cleanup;
+			}
+
+			if (do_retry && (err == PARSING_HEADER__MISSING_DATA || err == PARSING_HEADER__MISSING_BLANK)) {
+
+				struct timespec curr_time = {};
+				clock_gettime(CLOCK_BOOTTIME, &curr_time);
+				auto remaing_time = SNS_MAX_RECEIVE_WAIT - get_timespec_diff_ms(&start_time, &curr_time);
+				int  poll_timeout = remaing_time > 0 ? (int)(remaing_time) : 0;
+
+				struct pollfd write_poll = {.fd = client_socket, .events = POLLIN};
+				auto          ret        = poll(&write_poll, 1, poll_timeout);
+				if (ret != 0) {
+					continue;
+				} else {
+					llog(LOG_WARNING, "[SERVER] Client took to long to send the entire request, responding with <408 Request Timeout>\n");
+					processor = RequestTimeout408;
+					break;
+				}
+			}
+
+			llog(LOG_WARNING, "[SERVER] Client made an invalid request, responding with <400 Bad Request> \n");
+			processor = BadRequest400;
+		}
+		break;
+	} while (true);
 
 	if (processor == nullptr) { // nothing else did set a responder already
 		const StringView met = methods_str[inbound_mex.method];
@@ -136,10 +171,10 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 		StringView url_v = {inbound_mex.url.str, inbound_mex.url.len};
 		processor        = find_processor(&url_v, routes_info);
 	}
-	if (processor != nullptr) { // TODO: check after message processor re-work
+	if (processor != nullptr) {
 
 		OutboundHttpMessage outbound_mex = {};
-		err                              = create_OutboundHttpMessage(&outbound_mex);
+		auto                err          = create_OutboundHttpMessage(&outbound_mex);
 		if (err > NO_OP) {
 			send500(ssl_connection, client_socket);
 			goto cleanup;
@@ -199,11 +234,11 @@ static void resolve_request(SSL *ssl_connection, const Socket client_socket, con
 			send500(ssl_connection, client_socket);
 		}
 
-		err = destroy_OutboundHttpMessage(&outbound_mex);
+		(void)destroy_OutboundHttpMessage(&outbound_mex);
 		// ignoring error, since it does not return one yet
 	}
 cleanup:
-	err = destroy_InboundHttpMessage(&inbound_mex);
+	(void)destroy_InboundHttpMessage(&inbound_mex);
 	// ignoring error, since it does not return one yet
 	SSL_destroy_connection(ssl_connection, client_socket);
 }

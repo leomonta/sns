@@ -14,11 +14,13 @@ typedef enum : uint8_t {
 	SSL_INIT_FAILED,                            // an error occuured in the intialization of the ssl layer
 	PARSING__NULL_CHUNK_SEPARATOR,              // malformed or unknown separator to decode (e.g. '\r\n' in header options)
 	PARSING__MALFORMED_MULTIPART_FORMDATA,      // the body of a mltipart form-data request does not comply with the specs
-	PARSING_HEADER__FAILED,                     // the parsing of the header was interrupted halfway
 	PARSING_BODY__FAILED,                       // the parsing of the body was interrupted halfway
+	PARSING_HEADER__FAILED,                     // the parsing of the header was interrupted halfway
+	PARSING_HEADER__MISSING_DATA,               // the header defines a specific `Content-Length` but the body is shorter than that. This may be a wrong message or not all data has been received
+	PARSING_HEADER__MISSING_BLANK,              //	the request is missing the '\r\n\r\n' body-head separator
 	PARSING_HEADER__INVALID_URL,                // the url is null or not in form that is expected
 	PARSING_HEADER__MALFORMED_PERCENT_ENCODING, // the two characters after the '%' are not hex digits or they don't resolve to a known character
-	PARSING_HEADER__MALFORMED_REQUEST,          // the request is missing the '\r\n\r\n' body-head separator
+	PARSING_HEADER__MALFORMED_REQUEST,          // The body size is bigger than the declared Content-size
 	PARSING_HEADER__MALFORMED_REQUEST_LINE,     // Method, url, or version are not present or not a standard value
 	PARSING_HEADER__UKNOWN_HEADER,              // the client has used a header that we don't deal with
 	THREADPOOL__FAILED_INIT,                    // generic initialization failure

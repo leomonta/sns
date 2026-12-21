@@ -6,6 +6,7 @@
 
 #include <limits.h>
 #include <string.h>
+#include <time.h>
 
 /**
  * returns the given size_t clmaped from -
@@ -20,6 +21,13 @@ static inline int clamp_to_positive_int(size_t sz) {
  * @return a static thread local StringView containing the date, as such this should never be freed, and stored by the user if needed to e
  */
 StringView getUTC();
+
+/**
+ * Return the the difference (in milliseconds) of the two timespecs
+ *
+ * @return the amount of milliseconds elapsed from `begin` to `end`
+ */
+long long get_timespec_diff_ms(const struct timespec *begin, const struct timespec *end);
 
 /**
  * Decode url character (e.g. %20 => " ") to ascii character, shamelessly copied from stackoverflow
@@ -140,6 +148,18 @@ bool strrefblank(const StringRef *strRef);
  * @return a static thread local string that represents the given number
  */
 StringRef num_to_string(size_t number);
+
+/**
+ * Return the integer number represented by the given string
+ *
+ * it starts decoding from the first number (or negative sign) encoutered until it finds a non numeric character (e.g. 'ab-84__' decodes '-84')
+ *
+ * @param[in] repr the string representing an integer number in base 10
+ * @param[in] number where to place the coverted number
+ *
+ * @return whether the conversion succeeded. It may fail because the the number does not fit a 'long long' or because there wasn't a number in the given string
+ */
+bool string_to_num(StringView repr, long long *number);
 
 /**
  * returnrs if the two Response Options are equal

@@ -30,6 +30,16 @@ StringView getUTC() {
 	return (StringView){buffer, len};
 }
 
+long long get_timespec_diff_ms(const struct timespec *begin, const struct timespec *end) {
+
+	auto diff_sec = end->tv_sec - begin->tv_sec;
+	auto diff_nsec = end->tv_nsec - begin->tv_nsec;
+
+	long long m_sec = (long long)(diff_sec) * 1'000;
+	long long m_nsec = (long long)(diff_nsec) / 1'000'000;
+	return m_sec + m_nsec;
+}
+
 ERRFUNC url_decode(StringRef *dst, const StringView *src, bool do_plus) {
 
 	char a, b;
@@ -350,6 +360,57 @@ StringRef num_to_string(size_t number) {
 	str[digits] = '\0';
 
 	return (StringRef){str, digits};
+}
+
+bool string_to_num(StringView repr, long long *number) {
+
+	*number = 0;
+
+	if (repr.len == 0) {
+		return false;
+	}
+
+	bool decoding = false;
+	bool negate   = false;
+	for (size_t i = 0; i < repr.len; ++i) {
+		auto chr = repr.str[i];
+		if (!decoding) {
+			if (chr == '-') {
+				if (i + 1 < repr.len && isdigit(repr.str[i + 1])) {
+					negate   = true;
+					decoding = true;
+				}
+				continue;
+			}
+			if (isdigit(chr)) {
+				decoding = true;
+			}
+		}
+		if (decoding) {
+			if (!isdigit(chr)) {
+				break;
+			} else {
+				auto digit = (chr - '0');
+				// Am I below the number that, calculated, would reach the absolute smallest value possible?
+				if (((LLONG_MIN + digit) / 10) > *number) {
+					// then return false
+					return false;
+				} else {
+					// I have to subtract here because there i one more negative number than positive
+					*number = (*number * 10) - digit;
+				}
+			}
+		}
+	}
+
+	if (!negate) {
+		if (*number == LLONG_MIN) {
+			return false;
+		}
+		*number *= -1;
+	}
+
+	return decoding;
 }
 
 bool compare_HTTPResponseOption(const HTTPResponseOption *lhs, const HTTPResponseOption *rhs) {

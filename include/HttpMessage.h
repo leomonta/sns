@@ -7,15 +7,27 @@
 #include <stdint.h>
 
 /**
- * Reads the given HTTP message `str` ands construct `mex` with the data found
+ * Reads the given HTTP message `data` ands construct `mex` with the data found
  *
- * \param[in] str the null terminated string containing the entire message,
+ * As this function might need to be restarted (due to data coming in tranches) there are a details that need to taken care of.
+ * `mex` is not initialized, it should be initialized by the user and its contents will generally be respected.
+ * If the parameters field does not have a valid pointer, it will be constructed, else it will be treated as if it is already constructed and will be used as-is
+ * If the  field does not have a valid pointer, it will be constructed, else it will be treated as if it is already constructed and will be used as-is
+ *
+ * @param[in] data a StringOwn containing an allocated string of the entire message,
  *     the inbound mmessage will take ownership of this and free it in `destroy_InboundHttpMessage`.
- * \param[out] mex the InboundHttpMessage to construct
+ * @param[in] regexes two regexes needed to decode the url
+ * @param[out] mex the InboundHttpMessage to construct
  *
- * \return an error code describing if and which error occurred
+ * @return an error code describing if and which error occurred
  *
- * - `PARSING_HEADER__MALFORMED_REQUEST`: The request is missing the `\r\n\r\n` separator.
+ * - `PARSING_HEADER__MISSING_DATA`: Content-size declared an amount of bytes higher than the one received. It may be possible that client is still sending part of it
+ *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __can__ be destroyed or restarted with new `data`
+ * - `PARSING_HEADER__MISSING_BLANK`: The request is missing the `\r\n\r\n` separator
+ *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __can__ be destroyed or restarted with new `data`
+ * - `PARSING_HEADER__MALFORMED_REQUEST`: The body size is bigger than the declared Content-size
+ *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __should__ be destroyed
+ * - `PARSING_HEADER__FAILED`: Could not parse part of the header, halting midway
  *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __should__ be destroyed
  * - `FAILED_ALLOCATION`: the internal parameter map could not be allocated.
  *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __should__ be destroyed
@@ -38,7 +50,7 @@
  *     Body parsing halted midway, the values stored are correct but some options might be missing.
  *     The InboundHttpMessage structure was partly constructed and __should not__ be used, but it __should__ be destroyed
  */
-ERRFUNC create_InboundHttpMessage(char *str, const TargetRegex *regexes, InboundHttpMessage *mex);
+ERRFUNC create_InboundHttpMessage(StringOwn data, const TargetRegex *regexes, InboundHttpMessage *mex);
 
 /**
  * Frees all the associated resources and zeroes all the fields
@@ -54,7 +66,7 @@ ERRFUNC destroy_InboundHttpMessage(InboundHttpMessage *mex);
 /**
  * Sets up the internal structure of an empty `OutboundHttpMessage` to initialize
  *
- * \param[in] mex the OutboundHttpMessage to create.
+ * @param[in] mex the OutboundHttpMessage to create.
  *
  * @return an error code describing if and which error occurred
  *

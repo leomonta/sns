@@ -25,7 +25,7 @@
  */
 
 struct InboundHttpMessage {
-	char                       *raw_message_a;               // the c string containing the entire header, the _a means it's heap allocated. It might contain decoding artefacts since url decoding happends in place
+	StringOwn                   raw_message_a;               // the StringOwn containing the entire header, the _a means it's heap allocated. It might contain decoding artefacts since url decoding happends in place
 	MiniMap_StringRef_StringRef parameters;                  // contain the data sent in the forms and query parameters
 	StringRef                   header_options[RQ_ENUM_LEN]; // an 'hash map' where to store the decoded header options
 	StringRef                   url;                         // the resource asked from the client, it may have `len == 0` if the request received from the client was in absolute form
