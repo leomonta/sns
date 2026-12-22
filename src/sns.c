@@ -29,10 +29,6 @@ static struct sigaction old_sigaction = {};
 static char   RESPONSE_GENERIC_INTERNAL_SERVER_ERROR[]   = "HTTP/1.1 xxx \r\nServer: sns/5.0\r\nDate: Thu, 01 Jan 1997 00:00:00 GMT\r\nContent-Length: 0\r\n\r\n";
 static size_t RESPONSE_GENERIC_INTERNAL_SERVER_ERROR_LEN = sizeof(RESPONSE_GENERIC_INTERNAL_SERVER_ERROR) - 1;
 
-static void SIGPIPE_handler(int os) {
-	llog(LOG_INFO, "[SIGPIPE] Received a sigpipe. (%d) Probably just a client disconnect\n", os);
-}
-
 static MessageProcessor find_processor(const StringView *url, const SNSRoutes *routes_info) {
 
 	regex_t empty_reg = {};
@@ -348,7 +344,7 @@ STATIC_ERRFUNC setup(SNSServer *server) {
 	errno = 0;
 
 	struct sigaction action = {
-	    .sa_handler = SIGPIPE_handler,
+	    .sa_handler = SIG_IGN,
 	    .sa_mask    = {},
 	    .sa_flags   = 0,
 	};
@@ -359,6 +355,7 @@ STATIC_ERRFUNC setup(SNSServer *server) {
 	server->info.server_socket = TCP_initialize_server(server->settings.tcp_port, 4);
 
 	if (server->info.server_socket == INVALID_SOCKET) {
+		sigaction(SIGPIPE, &old_sigaction, NULL);
 		exit(1);
 	}
 
@@ -368,6 +365,8 @@ STATIC_ERRFUNC setup(SNSServer *server) {
 	server->info.ssl_context = SSL_create_context("/usr/local/bin/server.crt", "/usr/local/bin/key.pem");
 
 	if (server->info.ssl_context == nullptr) {
+		TCP_terminate(server->info.server_socket);
+		sigaction(SIGPIPE, &old_sigaction, NULL);
 		return SSL_INIT_FAILED;
 	}
 
