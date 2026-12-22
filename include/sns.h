@@ -26,6 +26,8 @@ ERRFUNC destroy_SNSServer(SNSServer *server);
  * asks the `SNSserver` to call `fun` when any request on `route_name` is made
  * the server will not take ownership of any of the `route_name`s passed, these should be managed by the user or (more commonly) be compile time constants
  *
+ * If `route_name` is already present in this server its processor will be replaced with the given one
+ *
  * @param[in] `route_name` the plain name of the route to intercept,
  * 	passing `nullptr` specifies the fallback if no other route matched the url the client requested, in this case `regex` is ignored
  * 	the `route_name` string is limited to 255 characters
@@ -39,6 +41,8 @@ ERRFUNC destroy_SNSServer(SNSServer *server);
  *  - `FAILED_ALLOCATION`: Could not reserve space to store the given data
  *      No route registered
  *  - `INVALID_REGEX`: The regex passes could not be compiled by `regcomp(..., ..., REG_EXTENDED | REG_NOSUB)`
+ *      No route registered
+ *  - `EXCEEDED_LIMIT`: The limit of 65536 registered route has been reached and is no longer possible to add a new one or `route_name` is bigger or equals than 255 characters
  *      No route registered
  */
 ERRFUNC register_route(const StringView *route_name, const MessageProcessor proc, const bool regex, SNSServer *server);

@@ -5,11 +5,15 @@
 //
 ERRFUNC NotFound404(const InboundHttpMessage *in, OutboundHttpMessage *out) {
 
+	(void)in;
+
 	out->status_code = 404;
 	return NO_ERROR;
 }
 
 ERRFUNC BadRequest400(const InboundHttpMessage *in, OutboundHttpMessage *out) {
+
+	(void)in;
 
 	out->status_code = 400;
 	auto err = add_header_option(RP_CONTENT_LENGTH, TO_STRINGVIEW("0"), out);
@@ -21,6 +25,8 @@ ERRFUNC BadRequest400(const InboundHttpMessage *in, OutboundHttpMessage *out) {
 }
 
 ERRFUNC RequestTimeout408(const InboundHttpMessage *in, OutboundHttpMessage *out) {
+
+	(void)in;
 
 	out->status_code = 408;
 	auto err = add_header_option(RP_CONTENT_LENGTH, TO_STRINGVIEW("0"), out);

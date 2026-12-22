@@ -10,6 +10,7 @@ typedef enum : uint8_t {
 	NO_OP    = 1,                               // There is no data to give back, whataver the value set in the out parameter should be ignored
 	FAILED_ALLOCATION,                          // malloc / realloc failed
 	INVALID_ARGUMENT,                           // the argument given breach the contract of the function
+	EXCEEDED_LIMIT,                             // Too many routes, or route too long
 	INVALID_REGEX,                              // the regex for the routing could not be compiled
 	SSL_INIT_FAILED,                            // an error occuured in the intialization of the ssl layer
 	PARSING__NULL_CHUNK_SEPARATOR,              // malformed or unknown separator to decode (e.g. '\r\n' in header options)

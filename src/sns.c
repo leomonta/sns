@@ -510,6 +510,33 @@ ERRFUNC register_route(const StringView *route_name, const MessageProcessor proc
 		return NO_ERROR;
 	}
 
+	if (route_name->len >= 255) {
+		return EXCEEDED_LIMIT;
+	}
+
+	size_t found = -1ULL;
+	for (size_t i = 0; i < server->routes.names.count; ++i) {
+		StringView name = {};
+		(void)MiniVector_StringView_get(&server->routes.names, i, &name);
+
+		// just return the first that is found
+		if (equal_StringView(route_name, &name)) {
+			found = i;
+			break;
+		}
+	}
+
+	if (server->routes.names.count >= SNS_MAX_ROUTES_NUM && found == -1ULL) {
+		return EXCEEDED_LIMIT;
+	}
+
+	regex_t empty = {}; // this is a bit of an hack, It's impossible for a valid regex to be all 0 and that's probably never gonna change
+			    // else I'd have to create a bitfield
+	regex_t old = {};
+	if (found != -1ULL) {
+		(void)MiniVector_regex_t_get(&server->routes.regexes, found, &old);
+	}
+
 	regex_t reg = {};
 
 	if (regex) {
@@ -527,38 +554,76 @@ ERRFUNC register_route(const StringView *route_name, const MessageProcessor proc
 			return INVALID_REGEX;
 		}
 		free(buff);
-		auto err = MiniVector_regex_t_append(&server->routes.regexes, &reg);
+		ErrCode err = NO_ERROR;
+		if (found == -1ULL) {
+			err = MiniVector_regex_t_append(&server->routes.regexes, &reg);
+		} else {
+			err = MiniVector_regex_t_set(&server->routes.regexes, found, &reg);
+		}
 		if (err > NO_OP) {
 			regfree(&reg);
 			return err;
 		} // only FAILED_ALLOCATION
 	} else {
-		regex_t empty = {}; // this is a bit of an hack, It's impossible for a valid regex to be all 0 and that's probably never gonna change
-		                    // else I'd have to create a bitfield
-		auto    err   = MiniVector_regex_t_append(&server->routes.regexes, &empty);
-		SNS_RET_IF_ERR(err);
+
+		if (found == -1ULL) {
+			auto err = MiniVector_regex_t_append(&server->routes.regexes, &empty);
+			SNS_RET_IF_ERR(err);
+		} else {
+			auto err = MiniVector_regex_t_set(&server->routes.regexes, found, &empty);
+			SNS_RET_IF_ERR(err);
+		}
 	}
 
-	auto err = MiniVector_StringView_append(&server->routes.names, route_name);
+	ErrCode err = NO_ERROR;
+
+	if (found == -1ULL) {
+		err = MiniVector_StringView_append(&server->routes.names, route_name);
+	} else {
+		err = MiniVector_StringView_set(&server->routes.names, found, route_name);
+	}
 	if (err > NO_OP) {
 		if (regex) {
 			regfree(&reg);
 		}
-		auto err2 = MiniVector_regex_t_remove(&server->routes.regexes, server->routes.regexes.count - 1);
-		SNS_RET_IF_ERR(err2)
+
+		if (found == -1ULL) {
+			auto err2 = MiniVector_regex_t_remove(&server->routes.regexes, server->routes.regexes.count - 1);
+			SNS_RET_IF_ERR(err2)
+		} else {
+			auto err2 = MiniVector_regex_t_remove(&server->routes.regexes, found);
+			SNS_RET_IF_ERR(err2)
+		}
 		return err;
 	}
 
-	err = MiniVector_MessageProcessor_append(&server->routes.processors, &proc);
+	if (found == -1ULL) {
+		err = MiniVector_MessageProcessor_append(&server->routes.processors, &proc);
+	} else {
+		err = MiniVector_MessageProcessor_set(&server->routes.processors, found, &proc);
+	}
 	if (err > NO_OP) {
 		if (regex) {
 			regfree(&reg);
 		}
-		auto err2 = MiniVector_regex_t_remove(&server->routes.regexes, server->routes.regexes.count - 1);
-		SNS_RET_IF_ERR(err2)
-		err2 = MiniVector_StringView_remove(&server->routes.names, server->routes.names.count - 1);
-		SNS_RET_IF_ERR(err2)
+
+		if (found == -1ULL) {
+			auto err2 = MiniVector_regex_t_remove(&server->routes.regexes, server->routes.regexes.count - 1);
+			SNS_RET_IF_ERR(err2)
+			err2 = MiniVector_StringView_remove(&server->routes.names, server->routes.names.count - 1);
+			SNS_RET_IF_ERR(err2)
+		} else {
+			auto err2 = MiniVector_regex_t_remove(&server->routes.regexes, found);
+			SNS_RET_IF_ERR(err2)
+			err2 = MiniVector_StringView_remove(&server->routes.names, found);
+			SNS_RET_IF_ERR(err2)
+		}
 		return err;
+	}
+
+	// cheking if an old regex got replaced and, in case, freeing it
+	if (memcmp(&old, &empty, sizeof(regex_t)) != 0) {
+		regfree(&old);
 	}
 
 	return NO_ERROR;

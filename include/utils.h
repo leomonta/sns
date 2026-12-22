@@ -9,7 +9,7 @@
 #include <time.h>
 
 /**
- * returns the given size_t clmaped from -
+ * returns the given size_t clmaped from -INT_MAX to INT_MAX
  */
 static inline int clamp_to_positive_int(size_t sz) {
 	return (sz > INT_MAX ? INT_MAX : (int)(sz));

@@ -249,6 +249,7 @@ static const StringView header_response_options_str[] = {
 
 // how many times the server will retry to receive more data from the connection if it can't parse the received request
 #define SNS_MAX_RECEIVE_WAIT 10'000 // ms
+#define SNS_MAX_ROUTES_NUM 65536
 
 #define SNS_VERSION_MAJOR 5
 #define SNS_VERSION_MINOR 0
